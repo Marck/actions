@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Pushes the scanned archive unchanged: first by digest, then each tag onto it.
+# Pushes the scanned OCI layout unchanged: first by digest, then each tag onto it.
 set -euo pipefail
-: "${IMAGE:?}" "${ARCHIVE:?}" "${DIGEST_ONLY:?}" "${DIGEST_DIR:?}" "${GITHUB_OUTPUT:?}"
+: "${IMAGE:?}" "${LAYOUT:?}" "${DIGEST_ONLY:?}" "${DIGEST_DIR:?}" "${GITHUB_OUTPUT:?}"
 
 image="$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')"
 if [ "$DIGEST_ONLY" != true ] && [ -z "${TAGS:-}" ]; then
@@ -9,8 +9,8 @@ if [ "$DIGEST_ONLY" != true ] && [ -z "${TAGS:-}" ]; then
   exit 1
 fi
 
-digest="$(skopeo inspect --raw "oci-archive:$ARCHIVE" | sha256sum | cut -d' ' -f1)"
-skopeo copy --all --preserve-digests "oci-archive:$ARCHIVE" "docker://$image@sha256:$digest"
+digest="$(skopeo inspect --raw "oci:$LAYOUT" | sha256sum | cut -d' ' -f1)"
+skopeo copy --all --preserve-digests "oci:$LAYOUT" "docker://$image@sha256:$digest"
 
 if [ "$DIGEST_ONLY" = true ]; then
   mkdir -p "$DIGEST_DIR"

@@ -57,7 +57,7 @@ runs:
         {
           echo "slug=$slug"
           echo "registry=${IMAGE%%/*}"
-          echo "archive=$RUNNER_TEMP/candidate-$slug.tar"
+          echo "layout=$(mktemp -d "$RUNNER_TEMP/candidate-XXXXXX")"
         } >> "$GITHUB_OUTPUT"
     - if: contains(inputs.platforms, ',')
       uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -73,12 +73,13 @@ runs:
         platforms: ${{ inputs.platforms }}
         labels: ${{ steps.meta.outputs.labels }}
         provenance: ${{ inputs.provenance }}
-        outputs: type=oci,dest=${{ steps.names.outputs.archive }}
+        # A directory, not a tar: Syft refuses a tar with a layer over 2 GiB.
+        outputs: type=oci,tar=false,dest=${{ steps.names.outputs.layout }}
         cache-from: type=gha,scope=${{ steps.names.outputs.slug }}
         cache-to: type=gha,mode=max,scope=${{ steps.names.outputs.slug }}
     - uses: $/scan-image
       with:
-        image: oci-archive:${{ steps.names.outputs.archive }}
+        image: oci-dir:${{ steps.names.outputs.layout }}
         platforms: ${{ inputs.platforms }}
         severity-cutoff: ${{ inputs.severity-cutoff }}
         only-fixed: ${{ inputs.only-fixed }}
@@ -94,7 +95,7 @@ runs:
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
-        ARCHIVE: ${{ steps.names.outputs.archive }}
+        LAYOUT: ${{ steps.names.outputs.layout }}
         TAGS: ${{ inputs.digest-only != 'true' && steps.meta.outputs.tags || '' }}
         DIGEST_ONLY: ${{ inputs.digest-only }}
         DIGEST_DIR: ${{ runner.temp }}/digests-${{ steps.names.outputs.slug }}
