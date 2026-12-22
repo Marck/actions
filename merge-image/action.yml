@@ -1,0 +1,59 @@
+name: Merge image
+description: Combine the per-platform images pushed by build-image (digest-only) into one tagged multi-arch image
+
+inputs:
+  image:
+    description: Full image name without a tag, the same as in build-image
+    required: true
+  tags:
+    description: docker/metadata-action tag rules
+    required: true
+  username:
+    description: Registry user
+    default: ${{ github.actor }}
+  password:
+    description: Registry password or token
+    default: ${{ github.token }}
+
+outputs:
+  tags:
+    description: Full image references with their tags, one per line
+    value: ${{ steps.meta.outputs.tags }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        path: ${{ runner.temp }}/digests
+        pattern: digests-*
+        merge-multiple: true
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - id: names
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: echo "registry=${IMAGE%%/*}" >> "$GITHUB_OUTPUT"
+    - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        registry: ${{ steps.names.outputs.registry }}
+        username: ${{ inputs.username }}
+        password: ${{ inputs.password }}
+    - id: meta
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      with:
+        images: ${{ inputs.image }}
+        tags: ${{ inputs.tags }}
+    - shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        TAGS: ${{ steps.meta.outputs.tags }}
+        DIGEST_DIR: ${{ runner.temp }}/digests
+      run: |
+        image="${IMAGE,,}"
+        args=()
+        while IFS= read -r tag; do [ -z "$tag" ] || args+=(-t "$tag"); done <<< "$TAGS"
+        [ "${#args[@]}" -gt 0 ] || { echo "::error::the tag rules gave no tag"; exit 1; }
+        for file in "$DIGEST_DIR"/*; do args+=("$image@sha256:${file##*/}"); done
+        docker buildx imagetools create "${args[@]}"
+        docker buildx imagetools inspect "${args[1]}"

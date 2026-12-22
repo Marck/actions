@@ -1,0 +1,109 @@
+name: Build image
+description: Build an image, scan it, and only then push that exact image
+
+inputs:
+  image:
+    description: Full image name without a tag, for example ghcr.io/owner/app
+    required: true
+  tags:
+    description: docker/metadata-action tag rules. Also used for the labels when digest-only is on.
+    default: ""
+  context:
+    description: Build context, a path or a git URL
+    default: .
+  platforms:
+    description: Platforms, comma separated. More than one is emulated with QEMU.
+    default: linux/amd64
+  push:
+    description: Push after a passed scan. Off still builds and scans.
+    default: "false"
+  digest-only:
+    description: Push without a tag and keep the digest for merge-image, for a build with one job per platform
+    default: "false"
+  provenance:
+    description: Passed to docker/build-push-action. Empty keeps its default.
+    default: ""
+  severity-cutoff:
+    description: See scan-image
+    default: critical
+  only-fixed:
+    description: See scan-image
+    default: "true"
+  username:
+    description: Registry user
+    default: ${{ github.actor }}
+  password:
+    description: Registry password or token
+    default: ${{ github.token }}
+
+outputs:
+  digest:
+    description: Digest of the pushed image. Empty when push is off.
+    value: ${{ steps.push.outputs.digest }}
+  tags:
+    description: Full image references with their tags, one per line
+    value: ${{ steps.meta.outputs.tags }}
+
+runs:
+  using: composite
+  steps:
+    - id: names
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PLATFORMS: ${{ inputs.platforms }}
+      run: |
+        slug="${PLATFORMS//[^a-zA-Z0-9]/-}"
+        {
+          echo "slug=$slug"
+          echo "registry=${IMAGE%%/*}"
+          echo "archive=$RUNNER_TEMP/candidate-$slug.tar"
+        } >> "$GITHUB_OUTPUT"
+    - if: contains(inputs.platforms, ',')
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - id: meta
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      with:
+        images: ${{ inputs.image }}
+        tags: ${{ inputs.tags }}
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ${{ inputs.context }}
+        platforms: ${{ inputs.platforms }}
+        labels: ${{ steps.meta.outputs.labels }}
+        provenance: ${{ inputs.provenance }}
+        outputs: type=oci,dest=${{ steps.names.outputs.archive }}
+        cache-from: type=gha,scope=${{ steps.names.outputs.slug }}
+        cache-to: type=gha,mode=max,scope=${{ steps.names.outputs.slug }}
+    - uses: $/scan-image
+      with:
+        image: oci-archive:${{ steps.names.outputs.archive }}
+        platforms: ${{ inputs.platforms }}
+        severity-cutoff: ${{ inputs.severity-cutoff }}
+        only-fixed: ${{ inputs.only-fixed }}
+    # Nothing before this line touches the registry.
+    - if: inputs.push == 'true'
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        registry: ${{ steps.names.outputs.registry }}
+        username: ${{ inputs.username }}
+        password: ${{ inputs.password }}
+    - id: push
+      if: inputs.push == 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        ARCHIVE: ${{ steps.names.outputs.archive }}
+        TAGS: ${{ inputs.digest-only != 'true' && steps.meta.outputs.tags || '' }}
+        DIGEST_ONLY: ${{ inputs.digest-only }}
+        DIGEST_DIR: ${{ runner.temp }}/digests-${{ steps.names.outputs.slug }}
+        SCRIPT: ${{ github.action_path }}/push.sh
+      run: bash "$SCRIPT"
+    - if: inputs.push == 'true' && inputs.digest-only == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: digests-${{ steps.names.outputs.slug }}
+        path: ${{ runner.temp }}/digests-${{ steps.names.outputs.slug }}/*
+        if-no-files-found: error
+        retention-days: 1

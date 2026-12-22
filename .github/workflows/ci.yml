@@ -59,3 +59,104 @@ jobs:
           test "$CLEAN" = false
           test "$OUTCOME" = failure
           test "$BLOCKED" = true
+
+  # The build actions, against a throwaway registry on the runner.
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a registry and write the test images
+        run: |
+          docker run --detach --publish 127.0.0.1:5000:5000 docker.io/library/registry:3
+          mkdir -p ~/.config/containers empty vulnerable
+          printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' > ~/.config/containers/registries.conf
+          printf 'FROM scratch\nCOPY hello /\n' > empty/Dockerfile
+          echo hello > empty/hello
+          echo 'FROM docker.io/library/node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5' > vulnerable/Dockerfile
+
+      - name: Multi-arch in one job
+        id: multi
+        uses: $/build-image
+        with:
+          image: localhost:5000/Test/multi
+          context: empty
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            type=raw,value=1.0.0
+            type=raw,value=latest
+          push: "true"
+      - name: Not pushed when push is off
+        uses: $/build-image
+        with:
+          image: localhost:5000/test/dry
+          context: empty
+          tags: type=raw,value=latest
+      - name: Not pushed when vulnerable
+        id: vulnerable
+        continue-on-error: true
+        uses: $/build-image
+        with:
+          image: localhost:5000/test/vulnerable
+          context: vulnerable
+          tags: type=raw,value=latest
+          push: "true"
+
+      # Artifacts are shared by the whole run, so only one runner does the merge.
+      - if: matrix.runner == 'ubuntu-latest'
+        uses: $/build-image
+        with:
+          image: localhost:5000/test/merged
+          context: empty
+          platforms: linux/amd64
+          push: "true"
+          digest-only: "true"
+      - if: matrix.runner == 'ubuntu-latest'
+        uses: $/build-image
+        with:
+          image: localhost:5000/test/merged
+          context: empty
+          platforms: linux/arm64
+          push: "true"
+          digest-only: "true"
+      - if: matrix.runner == 'ubuntu-latest'
+        uses: $/merge-image
+        with:
+          image: localhost:5000/test/merged
+          tags: type=raw,value=2.0.0
+
+      - name: Check what the registry holds
+        env:
+          DIGEST: ${{ steps.multi.outputs.digest }}
+          OUTCOME: ${{ steps.vulnerable.outcome }}
+          MERGED: ${{ matrix.runner == 'ubuntu-latest' }}
+        run: |
+          platforms() { skopeo inspect --raw "docker://localhost:5000/test/$1" | jq -r '[.manifests[].platform.architecture | select(. != "unknown")] | sort | join(",")'; }
+          digest() { skopeo inspect --raw "docker://localhost:5000/test/$1" | sha256sum | cut -d' ' -f1; }
+          set -x
+          curl -s http://localhost:5000/v2/_catalog
+          test "$(platforms multi:1.0.0)" = amd64,arm64
+          test "sha256:$(digest multi:1.0.0)" = "$DIGEST"
+          test "sha256:$(digest multi:latest)" = "$DIGEST"
+          test "$OUTCOME" = failure
+          for name in dry vulnerable; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:5000/v2/test/$name/tags/list")"
+            test "$code" = 404
+          done
+          if [ "$MERGED" = true ]; then test "$(platforms merged:2.0.0)" = amd64,arm64; fi
+
+  keepalive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The threshold is out of reach, so this checks the age and never commits.
+      - uses: $/keepalive
+        with:
+          days: "100000"

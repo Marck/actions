@@ -30,10 +30,57 @@ the scan itself broke. Both fail the job.
 Scan before you publish: build to an archive, scan it, then push that archive.
 A private registry image needs a `docker/login-action` step first.
 
+## build-image
+
+Builds to an archive, scans it with `scan-image`, and only then pushes that exact
+archive. Replaces the QEMU, Buildx, login, metadata, build and scan steps.
+
+```yaml
+permissions:
+  contents: read
+  packages: write
+steps:
+  - uses: actions/checkout@<commit>
+  - uses: Marck/actions/build-image@<commit> # v1.1.0
+    with:
+      image: ghcr.io/owner/app
+      platforms: linux/amd64,linux/arm64
+      tags: |
+        type=raw,value=1.2.3
+        type=raw,value=latest,enable={{is_default_branch}}
+      push: ${{ github.ref == 'refs/heads/main' }}
+```
+
+`tags` takes [metadata-action rules](https://github.com/docker/metadata-action#tags-input).
+With `push` off it still builds and scans. Outputs: `digest` and `tags`. All
+inputs are described in [action.yml](build-image/action.yml).
+
+## merge-image
+
+For native builds with one job per platform: give `build-image` a single platform
+and `digest-only: "true"`, then combine them in a job that `needs` those builds.
+
+```yaml
+- uses: Marck/actions/merge-image@<commit> # v1.1.0
+  with:
+    image: ghcr.io/owner/app
+    tags: type=raw,value=1.2.3
+```
+
+## keepalive
+
+GitHub disables a schedule after 60 days without a commit. This pushes an empty
+commit once the last one is 45 days old. The job needs `contents: write`.
+
+```yaml
+- uses: Marck/actions/keepalive@<commit> # v1.1.0
+```
+
 ## Using and changing the actions
 
 - No account or API key is needed. Pin a commit; Renovate updates the pin when a
   new version is tagged here.
-- Run `tests/verify.sh` (needs podman, or `ENGINE=docker`) before pushing. CI adds
-  a scan of a clean and of a vulnerable image; start it by hand under Actions.
+- Run `tests/verify.sh` (needs podman, or `ENGINE=docker`) before pushing. CI also
+  runs every action for real, against a registry on the runner; start it by hand
+  under Actions.
 - Release: merge, then tag the merge commit `vX.Y.Z`.
