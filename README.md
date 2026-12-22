@@ -18,7 +18,7 @@ summary and fails on a critical vulnerability that has a fix.
 
 | Input | Default | |
 | --- | --- | --- |
-| `image` | required | A Syft source: `oci-archive:file.tar`, `docker:name:tag`, `registry:host/name@sha256:...` |
+| `image` | required | A Syft source: `oci-archive:file.tar` (no layer over 2 GiB), `oci-dir:folder`, `docker:name:tag`, `registry:host/name@sha256:...` |
 | `platforms` | the runner's own | List every platform of a multi-arch image; without it only one is scanned |
 | `severity-cutoff` | `critical` | Fail at this severity or higher |
 | `only-fixed` | `true` | Fail only when a fix exists; the summary still lists the rest |
@@ -32,8 +32,8 @@ A private registry image needs a `docker/login-action` step first.
 
 ## build-image
 
-Builds to an archive, scans it with `scan-image`, and only then pushes that exact
-archive. Replaces the QEMU, Buildx, login, metadata, build and scan steps.
+Builds to a local OCI layout, scans it with `scan-image`, and only then pushes that
+exact image. Replaces the QEMU, Buildx, login, metadata, build and scan steps.
 
 ```yaml
 permissions:
