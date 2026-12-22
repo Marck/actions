@@ -1,0 +1,61 @@
+name: CI
+
+# Renovate branches (it automerges on a green one) and by hand. tests/verify.sh
+# runs the lint and the stub tests locally.
+on:
+  push:
+    branches: ["renovate/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint and stub tests
+        run: ENGINE=docker tests/verify.sh
+
+      # An empty image has nothing to find, so it passes whatever the database says.
+      - name: Build an empty image for two platforms
+        run: |
+          mkdir empty
+          printf 'FROM scratch\nCOPY hello /\n' > empty/Dockerfile
+          echo hello > empty/hello
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --output type=oci,dest=empty.tar empty
+      - name: Scan the empty image
+        id: clean
+        uses: $/scan-image
+        with:
+          image: oci-archive:empty.tar
+          platforms: linux/amd64,linux/arm64
+          sbom-artifact: sbom-empty
+
+      # Node 26.13.1 has a critical with a fix (CVE-2026-143945), so this has to block.
+      - name: Scan a vulnerable image
+        id: vulnerable
+        continue-on-error: true
+        uses: $/scan-image
+        with:
+          image: registry:docker.io/library/node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+          platforms: linux/amd64,linux/arm64
+      - name: Check both verdicts
+        env:
+          CLEAN: ${{ steps.clean.outputs.blocked }}
+          OUTCOME: ${{ steps.vulnerable.outcome }}
+          BLOCKED: ${{ steps.vulnerable.outputs.blocked }}
+        run: |
+          echo "clean: blocked=$CLEAN; vulnerable: $OUTCOME, blocked=$BLOCKED"
+          test "$CLEAN" = false
+          test "$OUTCOME" = failure
+          test "$BLOCKED" = true

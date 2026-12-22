@@ -1,0 +1,50 @@
+name: Scan image
+description: Scan a container image with Syft and Grype, and fail on vulnerabilities at or above a cutoff
+
+inputs:
+  image:
+    description: What to scan, as a Syft source. For example oci-archive:candidate.tar, docker:app:ci or registry:ghcr.io/owner/app@sha256:...
+    required: true
+  platforms:
+    description: Platforms to scan, comma separated (linux/amd64,linux/arm64). Empty scans one, the runner's own. List them all for a multi-arch image.
+    default: ""
+  severity-cutoff:
+    description: Fail at this severity or higher (negligible, low, medium, high, critical)
+    default: critical
+  only-fixed:
+    description: Fail only on vulnerabilities that have a fix. The summary always lists every finding.
+    default: "true"
+  sbom-artifact:
+    description: Name of the workflow artifact with the SPDX SBOMs. Empty uploads nothing. Must be unique within a run.
+    default: ""
+
+outputs:
+  blocked:
+    description: "'true' when a vulnerability failed the scan, empty when the scan itself broke"
+    value: ${{ steps.scan.outputs.blocked }}
+
+runs:
+  using: composite
+  steps:
+    - id: syft
+      uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+    - id: grype
+      uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+    - id: scan
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PLATFORMS: ${{ inputs.platforms }}
+        CUTOFF: ${{ inputs.severity-cutoff }}
+        ONLY_FIXED: ${{ inputs.only-fixed }}
+        SYFT: ${{ steps.syft.outputs.cmd }}
+        GRYPE: ${{ steps.grype.outputs.cmd }}
+        OUT_DIR: ${{ runner.temp }}/scan-image-${{ github.action }}
+        SCRIPT: ${{ github.action_path }}/scan.sh
+      run: bash "$SCRIPT"
+    - if: always() && inputs.sbom-artifact != '' && steps.scan.outcome != 'skipped'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ${{ inputs.sbom-artifact }}
+        path: ${{ runner.temp }}/scan-image-${{ github.action }}/sbom-*.spdx.json
+        if-no-files-found: error
