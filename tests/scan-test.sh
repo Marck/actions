@@ -14,7 +14,7 @@ STUB
 cat > "$tmp/grype" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$CALLS"
-echo "node 1.0 CVE-1 Critical"
+for a in "$@"; do case "$a" in table=*) echo "node 1.0 CVE-1 Critical" > "${a#*=}" ;; json=*) echo '{"matches":[]}' > "${a#*=}" ;; esac; done
 case "$*" in
   *--only-fixed*) exit "${FIXED_CODE:-0}" ;;
   *--fail-on*) exit "${GATE_CODE:-0}" ;;

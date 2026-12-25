@@ -171,6 +171,52 @@ jobs:
           done
           if [ "$MERGED" = true ]; then test "$(platforms merged:2.0.0)" = amd64,arm64; fi
 
+  # The whole life of an issue, for real: found, updated, solved. By hand only,
+  # because every run leaves a closed issue behind.
+  check-image:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish a vulnerable image
+        run: |
+          docker run --detach --publish 127.0.0.1:5000:5000 docker.io/library/registry:3
+          skopeo copy --override-arch amd64 --dest-tls-verify=false \
+            docker://docker.io/library/node@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 \
+            "docker://localhost:5000/ci/$GITHUB_RUN_ID:latest"
+      - &check
+        uses: $/check-image
+        with:
+          image: localhost:5000/ci/${{ github.run_id }}:latest
+          platforms: linux/amd64
+          assignee: ""
+      - &count
+        name: One issue is open
+        env: &env
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Vulnerabilities with a fix in localhost:5000/ci/${{ github.run_id }}:latest
+        run: test "$(gh issue list --state open --json title | jq --arg t "$TITLE" '[.[] | select(.title == $t)] | length')" = 1
+      - *check
+      - *count
+      - name: Publish an image with nothing to find
+        run: |
+          mkdir empty
+          printf 'FROM scratch\nCOPY hello /\n' > empty/Dockerfile
+          echo hello > empty/hello
+          docker build --tag "localhost:5000/ci/$GITHUB_RUN_ID:latest" empty
+          docker push "localhost:5000/ci/$GITHUB_RUN_ID:latest"
+      - *check
+      - name: The issue is closed
+        env: *env
+        run: test "$(gh issue list --state open --json title | jq --arg t "$TITLE" '[.[] | select(.title == $t)] | length')" = 0
+
   # Only the download, checksum and layout: the binary needs macOS.
   setup-xcodegen:
     runs-on: ubuntu-latest

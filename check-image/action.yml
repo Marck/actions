@@ -1,0 +1,60 @@
+name: Check a published image
+description: Scan an image that is already published, start a rebuild when that can help, and keep an issue for what is left
+
+inputs:
+  image:
+    description: Published image with its tag, for example ghcr.io/owner/app:latest
+    required: true
+  platforms:
+    description: See scan-image
+    default: linux/amd64,linux/arm64
+  severity-cutoff:
+    description: Act on this severity or higher, when a fix exists
+    default: high
+  rebuild-workflow:
+    description: >-
+      Workflow file to start when system packages (deb, apk, rpm) can be fixed. It needs a
+      workflow_dispatch input no-cache. Empty never rebuilds.
+    default: ""
+  assignee:
+    description: Who the issue is assigned to. Empty assigns nobody.
+    default: ${{ github.repository_owner }}
+  username:
+    description: Registry user
+    default: ${{ github.actor }}
+  password:
+    description: Registry password or token
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - id: names
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: echo "registry=${IMAGE%%/*}" >> "$GITHUB_OUTPUT"
+    - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        registry: ${{ steps.names.outputs.registry }}
+        username: ${{ inputs.username }}
+        password: ${{ inputs.password }}
+    - id: scan
+      continue-on-error: true
+      uses: $/scan-image
+      with:
+        image: registry:${{ inputs.image }}
+        platforms: ${{ inputs.platforms }}
+        severity-cutoff: ${{ inputs.severity-cutoff }}
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        IMAGE: ${{ inputs.image }}
+        CUTOFF: ${{ inputs.severity-cutoff }}
+        REBUILD_WORKFLOW: ${{ inputs.rebuild-workflow }}
+        ASSIGNEE: ${{ inputs.assignee }}
+        BLOCKED: ${{ steps.scan.outputs.blocked }}
+        REPORTS: ${{ steps.scan.outputs.reports }}
+        BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+        SCRIPT: ${{ github.action_path }}/check.sh
+      run: bash "$SCRIPT"
