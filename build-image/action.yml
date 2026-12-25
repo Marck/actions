@@ -20,6 +20,9 @@ inputs:
   platforms:
     description: Platforms, comma separated. More than one is emulated with QEMU.
     default: linux/amd64
+  no-cache:
+    description: Build every layer again on the newest base image, to pick up security fixes
+    default: "false"
   push:
     description: Push after a passed scan. Off still builds and scans.
     default: "false"
@@ -86,6 +89,8 @@ runs:
         provenance: ${{ inputs.provenance }}
         # A directory, not a tar: Syft refuses a tar with a layer over 2 GiB.
         outputs: type=oci,tar=false,dest=${{ steps.names.outputs.layout }}
+        no-cache: ${{ inputs.no-cache == 'true' }}
+        pull: ${{ inputs.no-cache == 'true' }}
         cache-from: type=gha,scope=${{ steps.names.outputs.slug }}
         cache-to: type=gha,mode=max,scope=${{ steps.names.outputs.slug }}
     - uses: $/scan-image

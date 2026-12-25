@@ -25,6 +25,7 @@ case "$ONLY_FIXED" in
 esac
 
 mkdir -p "$OUT_DIR"
+echo "reports=$OUT_DIR" >> "$OUTPUT"
 IFS=', ' read -r -a platforms <<< "$PLATFORMS"
 # No platform given: let Syft pick, which is the runner's own architecture.
 [ "${#platforms[@]}" -gt 0 ] || platforms=("")
@@ -42,7 +43,7 @@ for platform in "${platforms[@]}"; do
     -o "spdx-json=$OUT_DIR/sbom-$slug.spdx.json"
 
   # First everything, for the report. Then the gate, which may ignore unfixed ones.
-  "$GRYPE" "sbom:$OUT_DIR/$slug.syft.json" -o table > "$OUT_DIR/$slug.txt"
+  "$GRYPE" "sbom:$OUT_DIR/$slug.syft.json" -o "table=$OUT_DIR/$slug.txt" -o "json=$OUT_DIR/$slug.grype.json"
   code=0
   "$GRYPE" "sbom:$OUT_DIR/$slug.syft.json" -o table "${gate[@]}" > "$OUT_DIR/$slug.gate.txt" || code=$?
   case "$code" in

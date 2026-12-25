@@ -22,6 +22,9 @@ outputs:
   blocked:
     description: "'true' when a vulnerability failed the scan, empty when the scan itself broke"
     value: ${{ steps.scan.outputs.blocked }}
+  reports:
+    description: Folder with every finding, one Grype JSON file per platform (*.grype.json)
+    value: ${{ steps.scan.outputs.reports }}
 
 runs:
   using: composite

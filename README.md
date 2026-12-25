@@ -24,7 +24,7 @@ summary and fails on a critical vulnerability that has a fix.
 | `only-fixed` | `true` | Fail only when a fix exists; the summary still lists the rest |
 | `sbom-artifact` | none | Upload the SPDX SBOMs under this artifact name |
 
-Output `blocked` is `true` when a vulnerability failed the scan, and empty when
+Output `reports` is a folder with every finding as JSON. Output `blocked` is `true` when a vulnerability failed the scan, and empty when
 the scan itself broke. Both fail the job.
 
 Scan before you publish: build to an archive, scan it, then push that archive.
@@ -53,7 +53,7 @@ steps:
 
 `tags` takes [metadata-action rules](https://github.com/docker/metadata-action#tags-input).
 With `push` off it still builds and scans. Outputs: `digest` and `tags`. All
-inputs, such as `file`, `build-args` and `sbom-artifact`, are described in
+inputs, such as `file`, `build-args`, `no-cache` and `sbom-artifact`, are described in
 [action.yml](build-image/action.yml).
 
 ## merge-image
@@ -67,6 +67,40 @@ and `digest-only: "true"`, then combine them in a job that `needs` those builds.
     image: ghcr.io/owner/app
     tags: type=raw,value=1.2.3
 ```
+
+## check-image
+
+For a weekly check of an image that is already published. It acts on `high` and
+`critical` vulnerabilities that have a fix:
+
+- System packages (deb, apk, rpm): it starts `rebuild-workflow`, if given.
+- Everything else, and system packages when the last rebuild failed or did not
+  bring a fix that is over two weeks old: it opens an issue, updates it every week, and closes it once solved. In a repository without
+  issues the job fails instead, so GitHub sends a mail.
+
+```yaml
+on:
+  schedule:
+    - cron: "17 5 * * 6"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      issues: write
+      actions: write # only to start the rebuild
+    steps:
+      - uses: Marck/actions/check-image@<commit> # v1.3.0
+        with:
+          image: ghcr.io/owner/app:latest
+          rebuild-workflow: build.yml
+```
+
+The rebuild workflow needs a `workflow_dispatch` input `no-cache`, passed on to
+`build-image`. Without it the cached layers keep the old packages. The rebuild runs
+on the default branch, so do not use it when that holds unreleased changes.
 
 ## keepalive
 
