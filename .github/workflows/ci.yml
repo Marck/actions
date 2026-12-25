@@ -196,6 +196,7 @@ jobs:
           image: localhost:5000/ci/${{ github.run_id }}:latest
           platforms: linux/amd64
           assignee: ""
+          run-renovate: "true"
       - &count
         name: One issue is open
         env: &env
@@ -205,6 +206,28 @@ jobs:
         run: test "$(gh issue list --state open --json title | jq --arg t "$TITLE" '[.[] | select(.title == $t)] | length')" = 1
       - *check
       - *count
+      # Makes Renovate really run on this repository, which is harmless.
+      - name: Tick the box in the issue
+        id: tick
+        env: *env
+        run: |
+          number="$(gh issue list --state open --json number,title | jq --arg t "$TITLE" '.[] | select(.title == $t) | .number')"
+          gh issue view "$number" --json body --jq .body | sed 's/^- \[ \] \(<!-- run-renovate=manual job\)/- [x] \1/' > ticked.md
+          grep -F -- '- [x] <!-- run-renovate=' ticked.md
+          gh issue edit "$number" --body-file ticked.md
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - uses: $/run-renovate
+        with:
+          issue: ${{ steps.tick.outputs.number }}
+      - name: Passed on and unticked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.tick.outputs.number }}
+        run: |
+          gh issue view "$NUMBER" --json body,comments > issue.json
+          jq -e '.body | contains("- [ ] <!-- run-renovate=manual job") and (contains("[x]") | not)' issue.json
+          jq -e '.comments | map(select(.body | startswith("Passed on to Renovate:"))) | length == 1' issue.json
       - name: Publish an image with nothing to find
         run: |
           mkdir empty

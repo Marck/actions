@@ -92,7 +92,7 @@ jobs:
       issues: write
       actions: write # only to start the rebuild
     steps:
-      - uses: Marck/actions/check-image@<commit> # v1.3.0
+      - uses: Marck/actions/check-image@<commit> # v1.4.0
         with:
           image: ghcr.io/owner/app:latest
           rebuild-workflow: build.yml
@@ -101,6 +101,47 @@ jobs:
 The rebuild workflow needs a `workflow_dispatch` input `no-cache`, passed on to
 `build-image`. Without it the cached layers keep the old packages. The rebuild runs
 on the default branch, so do not use it when that holds unreleased changes.
+
+## run-renovate
+
+Lets you start Renovate from the issue of `check-image`. Give `check-image` the input
+`run-renovate: "true"`, and the issue gets a box for every update Renovate is holding
+back (waiting time, schedule, approval), plus one to look for new versions. This
+workflow passes a ticked box on to Renovate's dashboard and reports back in a comment:
+
+```yaml
+name: Run Renovate from an issue
+on:
+  issues:
+    types: [edited]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+jobs:
+  renovate:
+    # Only the owner's tick, in an issue of check-image.
+    if: >-
+      github.event.sender.login == github.repository_owner
+      && github.event.issue.user.login == 'github-actions[bot]'
+      && github.event.issue.state == 'open'
+      && contains(github.event.issue.body, '- [x] <!-- run-renovate=')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: Marck/actions/run-renovate@<commit> # v1.4.0
+```
+
+- Needs the hosted Renovate app with its dependency dashboard on.
+- A tick skips the waiting time (`minimumReleaseAge`) for that update. The rest of the
+  Renovate settings still apply.
+- Renovate keeps its `renovate/stability-days` status pending on such an update, and that
+  blocks automerge until the waiting time is over. To let it merge once the build passes,
+  set `"statusCheckNames": { "minimumReleaseAge": null }` in the Renovate config.
+- `renovate-skip: renovate/some-branch` on `check-image` leaves the box out for an update
+  that needs care.
+- Other edits of issues start no job, so they cost no minutes.
 
 ## keepalive
 

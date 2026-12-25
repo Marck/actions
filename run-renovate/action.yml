@@ -1,0 +1,17 @@
+name: Run Renovate from an issue
+description: Pass the boxes ticked in an issue of check-image on to Renovate's dependency dashboard
+
+inputs:
+  issue:
+    description: Issue number
+    default: ${{ github.event.issue.number }}
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ISSUE: ${{ inputs.issue }}
+        SCRIPT: ${{ github.action_path }}/run.sh
+      run: bash "$SCRIPT"

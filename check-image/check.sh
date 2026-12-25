@@ -58,9 +58,11 @@ elif [ -n "$system" ]; then
 fi
 
 # Only an issue this workflow opened: anyone can open one with the same title.
-if ! issue="$(gh issue list --state open --limit 200 --json number,title,author \
-  | jq -r --arg t "$TITLE" '[.[] | select(.title == $t and .author.is_bot)][0].number // empty')"; then
+if issues="$(gh issue list --state open --limit 200 --json number,title,author,body)"; then
+  issue="$(jq -r --arg t "$TITLE" '[.[] | select(.title == $t and .author.is_bot)][0].number // empty' <<< "$issues")"
+else
   issue=unavailable
+  issues='[]'
 fi
 
 if [ -z "$tell" ]; then
@@ -72,11 +74,30 @@ if [ -z "$tell" ]; then
   exit 0
 fi
 
+# Boxes that run-renovate passes on to Renovate's dashboard: one for every update it
+# holds back. The marker in front of a box is Renovate's own, so it can be found again.
+renovate=""
+if [ "${RUN_RENOVATE:-}" = true ]; then
+  renovate="$(jq -r --arg skip "${RENOVATE_SKIP:-}" '
+    ($skip | split(" ")) as $skip
+    | [.[] | select(.author.login == "app/renovate")] | max_by(.number) // empty
+    | "#\(.number)" as $dashboard
+    | [ .body | split("\n")[]
+        | capture("^\\s*- \\[[ x]\\] <!-- (?<key>(approve|approvePr|unlimit|unpend|unschedule)-branch=(?<branch>\\S+)) -->(?<title>.*?)\r?$") ]
+    | "", "### Let Renovate fix it", "",
+      (if length > 0 then "Renovate is holding these updates back. Tick one to install it now, without the usual wait. Nobody has checked which one brings the fix."
+       else "Renovate is not holding back any update, so the fix may not be released yet." end), "",
+      (.[] | if IN(.branch; $skip[]) then "- \(.title) (only from the dashboard, \($dashboard))"
+             else "- [ ] <!-- run-renovate=\(.key) -->\(.title)" end),
+      "- [ ] <!-- run-renovate=manual job -->Let Renovate look for new versions now"' <<< "$issues")"
+fi
+
 body="$(
   echo "The weekly check found vulnerabilities ($CUTOFF or higher) in \`$IMAGE\` that have a fix, but that a rebuild does not solve by itself."
   [ -z "$note" ] || printf '\n%s\n' "$note"
   printf '\n| Severity | Type | Package | Installed | Fixed in | IDs |\n|---|---|---|---|---|---|\n'
   head -n 100 <<< "$tell" | awk -F'\t' '{ printf "| %s | %s | `%s` | %s | %s | %s |\n", $1, $2, $3, $4, $5, $6 }'
+  [ -z "$renovate" ] || printf '%s\n' "$renovate"
   printf '\n[Last check](%s). This issue is updated every week and closes itself.\n' "$RUN_URL"
 )"
 printf '%s\n' "$body" >> "$SUMMARY"
