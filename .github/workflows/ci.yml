@@ -79,6 +79,13 @@ jobs:
           printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' > ~/.config/containers/registries.conf
           printf 'FROM scratch\nCOPY hello /\n' > empty/Dockerfile
           echo hello > empty/hello
+          cat > empty/Other <<'EOF'
+          FROM scratch
+          ARG NAME
+          ARG NOTE
+          COPY hello /
+          LABEL name=$NAME note=$NOTE
+          EOF
           echo 'FROM docker.io/library/node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5' > vulnerable/Dockerfile
 
       - name: Multi-arch in one job
@@ -98,6 +105,18 @@ jobs:
           image: localhost:5000/test/dry
           context: empty
           tags: type=raw,value=latest
+      - name: Another Dockerfile, build arguments and an SBOM
+        uses: $/build-image
+        with:
+          image: localhost:5000/test/options
+          context: empty
+          file: empty/Other
+          build-args: |
+            NAME=first
+            NOTE=two words
+          tags: type=raw,value=latest
+          push: "true"
+          sbom-artifact: sbom-options-${{ matrix.runner }}
       - name: Not pushed when vulnerable
         id: vulnerable
         continue-on-error: true
@@ -144,12 +163,23 @@ jobs:
           test "$(platforms multi:1.0.0)" = amd64,arm64
           test "sha256:$(digest multi:1.0.0)" = "$DIGEST"
           test "sha256:$(digest multi:latest)" = "$DIGEST"
+          test "$(skopeo inspect --config --override-arch amd64 docker://localhost:5000/test/options:latest | jq -r '.config.Labels | .name + "," + .note')" = "first,two words"
           test "$OUTCOME" = failure
           for name in dry vulnerable; do
             code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:5000/v2/test/$name/tags/list")"
             test "$code" = 404
           done
           if [ "$MERGED" = true ]; then test "$(platforms merged:2.0.0)" = amd64,arm64; fi
+
+  # Only the download, checksum and layout: the binary needs macOS.
+  setup-xcodegen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: $/setup-xcodegen
+      - run: |
+          bin="$(command -v xcodegen)"
+          test -d "${bin%/bin/xcodegen}/share/xcodegen/SettingPresets"
 
   keepalive:
     runs-on: ubuntu-latest

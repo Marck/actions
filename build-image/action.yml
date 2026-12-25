@@ -11,6 +11,12 @@ inputs:
   context:
     description: Build context, a path or a git URL
     default: .
+  file:
+    description: Path to the Dockerfile. Empty takes Dockerfile in the context.
+    default: ""
+  build-args:
+    description: Build arguments, one NAME=value per line. They can end up in the image and its provenance, so no secrets.
+    default: ""
   platforms:
     description: Platforms, comma separated. More than one is emulated with QEMU.
     default: linux/amd64
@@ -29,6 +35,9 @@ inputs:
   only-fixed:
     description: See scan-image
     default: "true"
+  sbom-artifact:
+    description: See scan-image
+    default: ""
   username:
     description: Registry user
     default: ${{ github.actor }}
@@ -70,6 +79,8 @@ runs:
     - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: ${{ inputs.context }}
+        file: ${{ inputs.file }}
+        build-args: ${{ inputs.build-args }}
         platforms: ${{ inputs.platforms }}
         labels: ${{ steps.meta.outputs.labels }}
         provenance: ${{ inputs.provenance }}
@@ -83,6 +94,7 @@ runs:
         platforms: ${{ inputs.platforms }}
         severity-cutoff: ${{ inputs.severity-cutoff }}
         only-fixed: ${{ inputs.only-fixed }}
+        sbom-artifact: ${{ inputs.sbom-artifact }}
     # Nothing before this line touches the registry.
     - if: inputs.push == 'true'
       uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
