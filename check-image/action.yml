@@ -19,6 +19,14 @@ inputs:
   assignee:
     description: Who the issue is assigned to. Empty assigns nobody.
     default: ${{ github.repository_owner }}
+  run-renovate:
+    description: >-
+      Add boxes to the issue that start Renovate. Needs a workflow with the run-renovate
+      action, see the README.
+    default: "false"
+  renovate-skip:
+    description: Renovate branches that get no box, separated by a space
+    default: ""
   username:
     description: Registry user
     default: ${{ github.actor }}
@@ -53,6 +61,8 @@ runs:
         CUTOFF: ${{ inputs.severity-cutoff }}
         REBUILD_WORKFLOW: ${{ inputs.rebuild-workflow }}
         ASSIGNEE: ${{ inputs.assignee }}
+        RUN_RENOVATE: ${{ inputs.run-renovate }}
+        RENOVATE_SKIP: ${{ inputs.renovate-skip }}
         BLOCKED: ${{ steps.scan.outputs.blocked }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}

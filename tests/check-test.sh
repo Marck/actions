@@ -71,6 +71,33 @@ check "an open issue is updated" 0 "$npm" "ISSUES=$mine"
 did "issue edit 7"; didnt "issue create"
 check "an issue from someone else is left alone" 0 "$npm" "ISSUES=$theirs"
 didnt "issue edit"; did "issue create"
+
+# Two dashboards: the oldest was left behind. Someone else's issue never counts.
+dash="$(jq -nc --arg new "$(cat <<'EOF'
+ - [ ] <!-- unpend-branch=renovate/app-1.x -->Update `app` to v1.2
+ - [x] <!-- unschedule-branch=renovate/ticked -->Update ticked
+ - [ ] <!-- unpend-branch=renovate/risky -->Update risky
+ - [ ] <!-- rebase-branch=renovate/open -->Update open
+ - [ ] <!-- create-all-awaiting-schedule-prs -->All at once
+- [ ] <!-- manual job -->Run again
+EOF
+)" '[
+  {number: 3, title: "Old", author: {is_bot: true, login: "app/renovate"}, body: " - [ ] <!-- unpend-branch=renovate/stale -->Update stale"},
+  {number: 5, title: "New", author: {is_bot: true, login: "app/renovate"}, body: $new},
+  {number: 9, title: "Fake", author: {is_bot: false, login: "someone"}, body: " - [ ] <!-- unpend-branch=renovate/fake -->Update fake"}]')"
+none="$(jq -c '[.[1] | .body = "- [ ] <!-- manual job -->Run again"]' <<< "$dash")"
+check "updates Renovate holds back get a box" 0 "$npm" "ISSUES=$dash" RUN_RENOVATE=true RENOVATE_SKIP=renovate/risky
+did "^- \[ \] <!-- run-renovate=unpend-branch=renovate/app-1.x -->Update .app. to v1.2$"
+did "^- \[ \] <!-- run-renovate=unschedule-branch=renovate/ticked -->"; did "^- \[ \] <!-- run-renovate=manual job -->"
+did "^- Update risky (only from the dashboard, #5)"
+didnt "stale"; didnt "fake"; didnt "Update open"; didnt "All at once"
+check "nothing held back leaves only the search box" 0 "$npm" "ISSUES=$none" RUN_RENOVATE=true
+did "not holding back any update"; did "run-renovate=manual job"; didnt "-branch="
+check "no boxes without a dashboard" 0 "$npm" RUN_RENOVATE=true
+did "issue create"; didnt "Renovate"
+check "no boxes unless asked for" 0 "$npm" "ISSUES=$dash"
+did "issue create"; didnt "Renovate"
+
 check "no issues in the repository fails the job" 1 "$npm" ISSUES=off
 check "no issues and nothing found passes" 0 "" BLOCKED=false ISSUES=off
 check "a broken scan fails" 1 "" BLOCKED=
