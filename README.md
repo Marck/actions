@@ -53,7 +53,8 @@ steps:
 
 `tags` takes [metadata-action rules](https://github.com/docker/metadata-action#tags-input).
 With `push` off it still builds and scans. Outputs: `digest` and `tags`. All
-inputs are described in [action.yml](build-image/action.yml).
+inputs, such as `file`, `build-args` and `sbom-artifact`, are described in
+[action.yml](build-image/action.yml).
 
 ## merge-image
 
@@ -74,6 +75,15 @@ commit once the last one is 45 days old. The job needs `contents: write`.
 
 ```yaml
 - uses: Marck/actions/keepalive@<commit> # v1.1.0
+```
+
+## setup-xcodegen
+
+Installs a pinned [XcodeGen](https://github.com/yonaskolb/XcodeGen) on a macOS
+runner. Faster than `brew install`, and every build gets the same version.
+
+```yaml
+- uses: Marck/actions/setup-xcodegen@<commit> # v1.2.0
 ```
 
 ## Using and changing the actions

@@ -1,4 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>Marck/renovate-config"]
+  "extends": ["local>Marck/renovate-config"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The XcodeGen release and its checksum in setup-xcodegen",
+      "managerFilePatterns": ["/^setup-xcodegen/action\\.yml$/"],
+      "matchStrings": ["VERSION: (?<currentValue>\\S+)\\s+SHA256: (?<currentDigest>[a-f0-9]{64})"],
+      "depNameTemplate": "yonaskolb/XcodeGen",
+      "datasourceTemplate": "github-release-attachments"
+    }
+  ]
 }

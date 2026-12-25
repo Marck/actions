@@ -1,0 +1,20 @@
+name: Set up XcodeGen
+description: Install a pinned XcodeGen on a macOS runner, without waiting for Homebrew
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # Renovate updates both, see renovate.json.
+        VERSION: 2.49.1
+        SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+      run: | # zizmor: ignore[github-env] a fixed path under RUNNER_TEMP
+        set -euo pipefail
+        dir="$(mktemp -d "$RUNNER_TEMP/xcodegen-XXXXXX")"
+        curl -fsSL --retry 3 -o "$dir/xcodegen.zip" \
+          "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+        echo "$SHA256  $dir/xcodegen.zip" | shasum -a 256 -c -
+        # Keep xcodegen/{bin,share} together: the binary finds its presets from there.
+        unzip -q "$dir/xcodegen.zip" -d "$dir"
+        echo "$dir/xcodegen/bin" >> "$GITHUB_PATH"
